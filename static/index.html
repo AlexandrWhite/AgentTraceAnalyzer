@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trace Analyzer — просмотр и лейблинг траекторий</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #dbe3ee;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #3b82f6;
+      --accent-soft: #eff6ff;
+      --shadow: 0 1px 2px rgba(15,23,42,0.04), 0 6px 16px rgba(15,23,42,0.05);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      color: var(--text);
+      background: linear-gradient(180deg, #eef4ff 0%, var(--bg) 180px);
+      line-height: 1.45;
+    }
+    .container { max-width: 1100px; margin: 0 auto; padding: 28px 20px 48px; }
+    header { margin-bottom: 20px; }
+    h1 { margin: 0 0 6px; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 14px; }
+    .panel {
+      background: rgba(255,255,255,0.85);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .upload-row { display: flex; gap: 16px; align-items: stretch; flex-wrap: wrap; }
+    .dropzone {
+      position: relative;
+      flex: 1 1 420px;
+      border: 2px dashed #bfd3f2;
+      background: #fbfdff;
+      border-radius: 12px;
+      padding: 22px 18px;
+      text-align: center;
+      transition: all 0.18s ease;
+      cursor: pointer;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      transform: translateY(-1px);
+    }
+    .dropzone input[type="file"] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .drop-icon { font-size: 30px; line-height: 1; margin-bottom: 8px; color: var(--accent); }
+    .drop-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+    .drop-hint { font-size: 12px; color: var(--muted); }
+    .agent-box { flex: 0 1 240px; display: flex; flex-direction: column; gap: 8px; }
+    .agent-box label { font-size: 12px; color: var(--muted); }
+    select, .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    select:hover, .btn:hover { background: #f9fbff; border-color: #c9d8ea; }
+    .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+    .btn.primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status-line { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 16px 0 10px; }
+    .file-info { font-size: 13px; color: var(--muted); word-break: break-word; }
+    .file-info strong { color: var(--text); }
+    .spinner {
+      display: none;
+      width: 14px; height: 14px;
+      border: 2px solid #dbe3ee;
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; background: #fff; border: 1px solid var(--border);
+      border-radius: 999px; font-size: 12px; color: var(--muted);
+      box-shadow: 0 1px 1px rgba(0,0,0,0.02);
+    }
+    .pill b { color: var(--text); font-weight: 600; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; justify-content: space-between; margin: 20px 0 14px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+    .controls { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+    .messages { display: flex; flex-direction: column; gap: 12px; }
+    .message {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .message-header {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+      padding: 12px 16px; background: var(--surface-2); border-bottom: 1px solid #e8eef6;
+    }
+    .msg-index { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 32px; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase;
+      border: 1px solid transparent; background: #eef2f7; color: #475569;
+    }
+    .badge.role-user { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .badge.role-assistant, .badge.role-model { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .badge.role-system { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+    .badge.role-tool, .badge.role-function { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+    .badge.role-error { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .badge.role-step { background: #f0f9ff; color: #0369a1; border-color: #bae6fd; }
+    .meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 14px; }
+    .meta .label { color: #94a3b8; }
+    .message-body { padding: 14px 16px 16px; }
+    .content-text { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.6; }
+    .content-text.empty { color: #94a3b8; font-style: italic; }
+    .content-block { margin-top: 10px; border: 1px solid #e6ebf2; border-radius: 8px; background: #fbfcfe; overflow: hidden; }
+    .content-block:first-child { margin-top: 0; }
+    .content-block summary {
+      padding: 8px 12px; font-size: 12px; color: #475569; cursor: pointer; user-select: none;
+      background: #f6f8fb; border-bottom: 1px solid transparent; list-style: none;
+    }
+    .content-block[open] summary { border-bottom-color: #e6ebf2; }
+    .content-block summary::-webkit-details-marker { display: none; }
+    .content-block summary::before { content: "▸"; display: inline-block; width: 14px; color: #94a3b8; }
+    .content-block[open] summary::before { content: "▾"; }
+    .content-block pre { margin: 0; padding: 12px; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre; }
+    .kv { display: grid; grid-template-columns: minmax(120px, 220px) 1fr; gap: 6px 14px; font-size: 13px; }
+    .kv .k { color: var(--muted); word-break: break-word; }
+    .kv .v { color: var(--text); word-break: break-word; white-space: pre-wrap; }
+    .empty-state {
+      padding: 28px 20px; text-align: center; color: var(--muted);
+      background: rgba(255,255,255,0.7); border: 1px solid var(--border); border-radius: var(--radius);
+    }
+    .empty-state .title { font-weight: 600; color: var(--text); margin-bottom: 4px; }
+    .error-box { padding: 14px 16px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 10px; font-size: 14px; }
+    .success-box { padding: 14px 16px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 10px; font-size: 14px; }
+    .success-box a { color: #047857; font-weight: 600; }
+    .analysis-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+    .analysis-card { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+    .analysis-card .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; }
+    .analysis-card .value { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    .analysis-card .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .content-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 20px;
+      align-items: start;
+      margin-top: 4px;
+    }
+    .messages-column { min-width: 0; }
+    .stepper {
+      position: sticky;
+      top: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .stepper-header {
+      padding: 12px 14px;
+      background: var(--surface-2);
+      border-bottom: 1px solid #e8eef6;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .stepper-list {
+      list-style: none;
+      margin: 0;
+      padding: 10px 12px 14px 22px;
+      max-height: 70vh;
+      overflow-y: auto;
+    }
+    .stepper-item {
+      position: relative;
+      padding: 4px 0 12px 14px;
+      font-size: 12px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .stepper-item:last-child { padding-bottom: 4px; }
+    .stepper-item::before {
+      content: "";
+      position: absolute;
+      left: -14px;
+      top: 6px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--step-color, #94a3b8);
+      box-shadow: 0 0 0 3px #fff, 0 0 0 4px var(--step-color, #94a3b8);
+    }
+    .stepper-item:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      left: -10px;
+      top: 16px;
+      bottom: 0;
+      width: 2px;
+      background: #e2e8f0;
+    }
+    .stepper-item.active {
+      background: #f8fafc;
+      border-radius: 6px;
+    }
+    .stepper-item.active::before {
+      box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--step-color, #94a3b8);
+    }
+    .stepper-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+    }
+    .stepper-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--step-color, #94a3b8);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .stepper-index { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .stepper-empty { padding: 14px; font-size: 12px; color: var(--muted); }
+    @media (max-width: 900px) {
+      .content-layout { grid-template-columns: 1fr; }
+      .stepper { position: static; }
+      .stepper-list { max-height: 320px; }
+    }
+    @media (max-width: 700px) {
+      .container { padding: 18px 14px 28px; }
+      h1 { font-size: 24px; }
+      .message-header { padding: 10px 12px; }
+      .message-body { padding: 12px; }
+      .kv { grid-template-columns: 1fr; gap: 2px; }
+      .kv .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+      .controls { margin-left: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Trace Analyzer</h1>
+      <p class="subtitle">Загрузите raw-траекторию: сообщения отобразятся на странице, а TraceProbe автоматически создаст размеченный JSON-файл.</p>
+    </header>
+
+    <div class="panel">
+      <div class="upload-row">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept=".json,.jsonl,application/json">
+          <div class="drop-icon">▢</div>
+          <div class="drop-title">Перетащите .json / .jsonl файл сюда</div>
+          <div class="drop-hint">или нажмите, чтобы выбрать файл</div>
+        </div>
+        <div class="agent-box">
+          <label for="agentSelect">Агент (для лейблинга)</label>
+          <select id="agentSelect">
+            <option value="auto">Автоопределение</option>
+            <option value="opencode_gpt" selected>opencode_gpt</option>
+            <option value="opencode_glm">opencode_glm</option>
+            <option value="opencode_opus">opencode_opus</option>
+            <option value="claude_code">claude_code</option>
+            <option value="codex">codex</option>
+            <option value="unknown">unknown</option>
+          </select>
+          <button class="btn primary" id="uploadBtn" type="button" disabled>Загрузить и проанализировать</button>
+        </div>
+      </div>
+      <div class="status-line">
+        <div class="spinner" id="spinner"></div>
+        <div class="file-info" id="fileInfo">Файл не выбран.</div>
+      </div>
+      <div id="analysisResult"></div>
+    </div>
+
+    <div class="toolbar">
+      <div class="stats" id="stats"></div>
+      <div class="controls" id="controls" style="display:none;">
+        <button class="btn" id="expandAllBtn" type="button">Развернуть детали</button>
+        <button class="btn" id="collapseAllBtn" type="button">Свернуть детали</button>
+      </div>
+    </div>
+
+    <div class="content-layout">
+      <div class="messages-column" id="output">
+        <div class="empty-state">
+          <div class="title">Пока ничего нет</div>
+          <div>Загрузите файл, и здесь появятся сообщения.</div>
+        </div>
+      </div>
+      <aside class="stepper" id="stepper" style="display:none;">
+        <div class="stepper-header">Structural phases</div>
+        <ol class="stepper-list" id="stepperList"></ol>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const dropzone = document.getElementById('dropzone');
+      const fileInput = document.getElementById('fileInput');
+      const agentSelect = document.getElementById('agentSelect');
+      const uploadBtn = document.getElementById('uploadBtn');
+      const fileInfo = document.getElementById('fileInfo');
+      const spinner = document.getElementById('spinner');
+      const analysisResult = document.getElementById('analysisResult');
+      const statsEl = document.getElementById('stats');
+      const output = document.getElementById('output');
+      const controls = document.getElementById('controls');
+      const expandAllBtn = document.getElementById('expandAllBtn');
+      const collapseAllBtn = document.getElementById('collapseAllBtn');
+      const stepper = document.getElementById('stepper');
+      const stepperList = document.getElementById('stepperList');
+      let selectedFile = null;
+
+      // Same phase palette as artifact/traceprobe/insight/palette.py
+      const PHASE_COLORS = {
+        unknown:    '#94a3b8',
+        understand: '#3b82f6',
+        plan:       '#8b5cf6',
+        implement:  '#059669',
+        debug:      '#dc2626',
+        validate:   '#f59e0b',
+        report:     '#ec4899'
+      };
+
+      expandAllBtn.addEventListener('click', () => setAllDetails(true));
+      collapseAllBtn.addEventListener('click', () => setAllDetails(false));
+      function setAllDetails(open) {
+        output.querySelectorAll('details.content-block').forEach(d => { d.open = open; });
+      }
+
+      ['dragenter', 'dragover'].forEach(evt => dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+      }));
+      ['dragleave', 'drop'].forEach(evt => dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+      }));
+      dropzone.addEventListener('drop', e => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) setFile(file);
+      });
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (file) setFile(file);
+        // allow re-selecting same file
+        fileInput.value = '';
+      });
+
+      function setFile(file) {
+        selectedFile = file;
+        fileInfo.innerHTML = 'Выбран файл: <strong>' + escapeHtml(file.name) + '</strong> (' + formatBytes(file.size) + ')';
+        uploadBtn.disabled = false;
+        analysisResult.innerHTML = '';
+        renderLocalPreview(file);
+        stepper.style.display = 'none';
+        stepperList.innerHTML = '';
+      }
+
+      uploadBtn.addEventListener('click', async () => {
+        if (!selectedFile) return;
+        spinner.style.display = 'inline-block';
+        uploadBtn.disabled = true;
+        analysisResult.innerHTML = '<div class="empty-state">Анализирую... это может занять несколько секунд.</div>';
+
+        const form = new FormData();
+        form.append('file', selectedFile);
+        const agent = agentSelect.value;
+        if (agent && agent !== 'auto' && agent !== 'opencode_gpt') {
+          form.append('agent_hint', agent);
+        }
+
+        try {
+          const resp = await fetch('/api/analyze', { method: 'POST', body: form });
+          const data = await resp.json();
+          if (!resp.ok || data.error) {
+            throw new Error(data.error || ('HTTP ' + resp.status));
+          }
+          renderAnalysis(data);
+        } catch (err) {
+          analysisResult.innerHTML = '<div class="error-box"><strong>Ошибка анализа.</strong><br>' + escapeHtml(err.message || String(err)) + '</div>';
+        } finally {
+          spinner.style.display = 'none';
+          uploadBtn.disabled = false;
+        }
+      });
+
+      function renderLocalPreview(file) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(String(reader.result));
+            renderLog(data, file, true);
+          } catch (err) {
+            output.innerHTML = '<div class="error-box"><strong>Не удалось разобрать JSON.</strong><br>' + escapeHtml(err.message || String(err)) + '</div>';
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      function renderAnalysis(data) {
+        const r = data.result || {};
+        const metrics = r.metrics || {};
+        const files = [
+          ['Шагов', r.num_steps],
+          ['[S] детекций', Object.values(r.detections_s || {}).reduce((a, b) => a + Number(b || 0), 0)],
+          ['[H] детекций', Object.values(r.detections_h || {}).reduce((a, b) => a + Number(b || 0), 0)],
+          ['Токенов', metrics.tokens && metrics.tokens.total],
+          ['Инструментов', metrics.tool_call_count],
+          ['Агент', data.agent]
+        ];
+        let html = '<div class="success-box"><strong>Готово.</strong> Размеченный файл: ' +
+          '<code>' + escapeHtml(data.output_name || '') + '</code> · ' +
+          '<a href="' + escapeHtml(data.download_url || '#') + '">скачать</a><br>' +
+          '<span style="font-size:12px;color:#047857">' + escapeHtml(data.output_path || '') + '</span></div>';
+        html += '<div class="analysis-grid">';
+        files.forEach(([label, value]) => {
+          if (value === undefined || value === null) return;
+          html += '<div class="analysis-card"><div class="label">' + escapeHtml(label) + '</div>' +
+            '<div class="value">' + escapeHtml(String(value)) + '</div></div>';
+        });
+        html += '</div>';
+        analysisResult.innerHTML = html;
+        renderStepper(r.structural_phases || []);
+      }
+
+      function renderStepper(phases) {
+        if (!phases.length) {
+          stepper.style.display = 'none';
+          stepperList.innerHTML = '';
+          return;
+        }
+        stepper.style.display = 'block';
+        stepperList.innerHTML = '';
+        phases.forEach((phase, i) => {
+          const li = document.createElement('li');
+          li.className = 'stepper-item';
+          li.style.setProperty('--step-color', phaseColor(phase));
+          li.dataset.index = String(i);
+          li.innerHTML = '<div class="stepper-label">' +
+            '<span class="stepper-badge">' + escapeHtml(phase) + '</span>' +
+            '<span class="stepper-index">#' + (i + 1) + '</span>' +
+            '</div>';
+          li.addEventListener('click', () => {
+            stepperList.querySelectorAll('.stepper-item').forEach(el => el.classList.remove('active'));
+            li.classList.add('active');
+            const card = output.querySelectorAll('.message')[i];
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+          stepperList.appendChild(li);
+        });
+      }
+
+      function phaseColor(phase) {
+        const key = String(phase || '').toLowerCase();
+        if (key in PHASE_COLORS) return PHASE_COLORS[key];
+        // stable fallback color for unknown phase names
+        let hash = 0;
+        for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) & 0xffffffff;
+        return 'hsl(' + (Math.abs(hash) % 360) + ', 65%, 45%)';
+      }
+
+      function renderLog(data, file, isPreview) {
+        const extracted = extractItems(data);
+        const items = extracted.items;
+        const sourceLabel = extracted.source;
+        let infoHtml = (isPreview ? 'Предпросмотр: ' : 'Файл: ') + '<strong>' + escapeHtml(file.name) + '</strong>' +
+          ' <span style="color:#94a3b8">(' + formatBytes(file.size) + ')</span>' +
+          (sourceLabel ? ' <span style="color:#94a3b8">· источник: ' + escapeHtml(sourceLabel) + '</span>' : '');
+        fileInfo.innerHTML = infoHtml;
+
+        const roleCounts = countRoles(items);
+        let statsHtml = '<span class="pill"><b>' + items.length + '</b> ' + pluralize(items.length, 'сообщение', 'сообщения', 'сообщений') + '</span>';
+        Object.keys(roleCounts).forEach(role => {
+          statsHtml += '<span class="pill">' + escapeHtml(role) + ': <b>' + roleCounts[role] + '</b></span>';
+        });
+        statsEl.innerHTML = statsHtml;
+
+        if (!items.length) {
+          controls.style.display = 'none';
+          output.innerHTML = buildNoItemsView(data);
+          return;
+        }
+        controls.style.display = 'flex';
+        const frag = document.createDocumentFragment();
+        const list = document.createElement('div');
+        list.className = 'messages';
+        items.forEach((item, index) => list.appendChild(renderMessage(item, index)));
+        frag.appendChild(list);
+        const metaBlock = buildMetadataBlock(data, extracted);
+        if (metaBlock) frag.appendChild(metaBlock);
+        output.innerHTML = '';
+        output.appendChild(frag);
+      }
+
+      function extractItems(data) {
+        if (Array.isArray(data)) return { items: data, source: 'корневой массив', path: '' };
+        if (!data || typeof data !== 'object') return { items: [], source: '', path: '' };
+        const candidates = [
+          'messages', 'message', 'steps', 'step', 'events', 'turns',
+          'conversation', 'history', 'log', 'logs', 'items', 'entries',
+          'records', 'trace', 'traces'
+        ];
+        for (const key of candidates) {
+          const val = data[key];
+          if (Array.isArray(val) && val.length > 0 && looksLikeItems(val)) return { items: val, source: key, path: key };
+        }
+        for (const key of candidates) {
+          const val = data[key];
+          if (Array.isArray(val) && (key === 'messages' || key === 'steps' || key === 'events' || key === 'turns')) return { items: val, source: key, path: key };
+        }
+        for (const key of ['data', 'payload', 'result', 'response', 'session']) {
+          const nested = data[key];
+          if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+            const inner = extractItems(nested);
+            if (inner.items.length) return { items: inner.items, source: key + '.' + inner.source, path: key + '.' + inner.path };
+          }
+          if (Array.isArray(nested) && nested.length && looksLikeItems(nested)) return { items: nested, source: key, path: key };
+        }
+        if (looksLikeSingleMessage(data)) return { items: [data], source: 'корневой объект', path: '' };
+        return { items: [], source: '', path: '' };
+      }
+
+      function looksLikeItems(arr) {
+        if (!arr.length) return false;
+        const sample = arr.slice(0, Math.min(arr.length, 5));
+        let score = 0;
+        for (const item of sample) {
+          if (item && typeof item === 'object' && !Array.isArray(item)) {
+            if ('role' in item || 'content' in item || 'message' in item || 'text' in item ||
+                'type' in item || 'step' in item || 'tool' in item || 'name' in item ||
+                'parts' in item || 'input' in item || 'output' in item || 'thought' in item ||
+                'prompt' in item || 'response' in item || 'timestamp' in item || 'ts' in item) score++;
+          } else if (typeof item === 'string') score += 0.5;
+        }
+        return score >= Math.max(1, sample.length * 0.4);
+      }
+      function looksLikeSingleMessage(obj) {
+        return ['role', 'content', 'message', 'text', 'parts'].some(k => k in obj);
+      }
+
+      function renderMessage(item, index) {
+        const card = document.createElement('article');
+        card.className = 'message';
+        const normalized = normalizeItem(item, index);
+        const header = document.createElement('div');
+        header.className = 'message-header';
+        const idx = document.createElement('div');
+        idx.className = 'msg-index';
+        idx.textContent = '#' + (index + 1);
+        const badge = document.createElement('span');
+        badge.className = 'badge ' + roleClass(normalized.role);
+        badge.textContent = normalized.role || 'item';
+        header.appendChild(idx);
+        header.appendChild(badge);
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        normalized.meta.forEach(m => {
+          const span = document.createElement('span');
+          span.innerHTML = '<span class="label">' + escapeHtml(m.label) + ':</span> ' + escapeHtml(m.value);
+          meta.appendChild(span);
+        });
+        if (meta.childNodes.length) header.appendChild(meta);
+        const body = document.createElement('div');
+        body.className = 'message-body';
+        body.appendChild(renderContent(normalized));
+        card.appendChild(header);
+        card.appendChild(body);
+        return card;
+      }
+
+      function normalizeItem(item) {
+        if (typeof item === 'string') return { role: 'text', meta: [], mainText: item, details: [] };
+        if (item === null || typeof item !== 'object') return { role: 'value', meta: [], mainText: String(item), details: [] };
+        if (Array.isArray(item)) return { role: 'array', meta: [], mainText: '', details: [{ label: 'Содержимое', value: item }] };
+
+        let src = item;
+        let wrapperNote = null;
+        if (item.info && typeof item.info === 'object' && !Array.isArray(item.info)) {
+          src = Object.assign({}, item.info, item);
+          wrapperNote = 'info';
+        } else if (item.message && typeof item.message === 'object' && !Array.isArray(item.message) && !('role' in item) && !('content' in item)) {
+          src = Object.assign({}, item.message, item);
+          wrapperNote = 'message';
+        }
+        const role = pickRole(src);
+        const meta = [];
+        const usedKeys = new Set();
+        if (wrapperNote) usedKeys.add(wrapperNote);
+        addMeta(meta, src, usedKeys, [
+          ['name', 'name'], ['tool', 'tool'], ['tool_name', 'tool'], ['function', 'function'],
+          ['model', 'model'], ['modelID', 'model'], ['providerID', 'provider'], ['id', 'id'], ['sessionID', 'session'],
+          ['step', 'step'], ['step_id', 'step'], ['index', 'index'], ['timestamp', 'time'], ['ts', 'time'],
+          ['created_at', 'time'], ['created', 'time'], ['time', 'time'], ['status', 'status'],
+          ['finish_reason', 'finish'], ['finish', 'finish'], ['stop_reason', 'finish'],
+          ['duration', 'duration'], ['latency', 'latency'], ['cost', 'cost']
+        ]);
+
+        let mainText = '';
+        let mainFound = false;
+        const contentKeys = ['content', 'text', 'message', 'prompt', 'response', 'output_text', 'thought', 'reasoning'];
+        const contentVal = firstDefined(src, contentKeys);
+        const detailsHolder = [];
+        if (contentVal !== undefined) {
+          mainFound = true;
+          usedKeys.add(findKey(src, contentKeys));
+          const rendered = renderContentValue(contentVal);
+          mainText = rendered.text;
+          rendered.extraDetails.forEach(d => detailsHolder.push(d));
+        }
+
+        const partsVal = src.parts;
+        if (Array.isArray(partsVal)) {
+          usedKeys.add('parts');
+          const textParts = [];
+          const toolSummaries = [];
+          partsVal.forEach((part, i) => {
+            if (!part || typeof part !== 'object') {
+              if (typeof part === 'string') textParts.push(part);
+              else detailsHolder.push({ label: 'part[' + i + ']', value: part, open: false });
+              return;
+            }
+            const pType = part.type || 'part';
+            if ((pType === 'text' || pType === 'reasoning') && typeof part.text === 'string') {
+              if (part.text.trim() !== '') textParts.push(part.text);
+              const rest = shallowCloneWithout(part, ['text', 'type', 'id', 'sessionID', 'messageID', 'synthetic', 'time']);
+              if (Object.keys(rest).length) detailsHolder.push({ label: pType + ' метаданные', value: rest, open: false });
+              return;
+            }
+            if (pType === 'tool') {
+              const toolName = part.tool || (part.state && part.state.tool) || 'tool';
+              const state = part.state || {};
+              const status = state.status || part.status || '';
+              const toolInput = state.input !== undefined ? state.input : part.input;
+              const toolOutput = state.output !== undefined ? state.output : part.output;
+              toolSummaries.push(toolName + (status ? ' (' + status + ')' : ''));
+              if (toolInput !== undefined) detailsHolder.push({ label: '  ↳ input (' + toolName + ')', value: toolInput, open: false });
+              if (toolOutput !== undefined) detailsHolder.push({ label: '  ↳ output (' + toolName + ')', value: toolOutput, open: false });
+              if (toolInput === undefined && toolOutput === undefined) {
+                detailsHolder.push({ label: 'tool: ' + toolName + (status ? ' (' + status + ')' : ''), value: part, open: false });
+              } else {
+                const metaRest = {};
+                if (state.time) metaRest.time = state.time;
+                if (state.metadata && typeof state.metadata === 'object' && Object.keys(state.metadata).length) metaRest.metadata = state.metadata;
+                if (status) metaRest.status = status;
+                if (state.title) metaRest.title = state.title;
+                if (Object.keys(metaRest).length) detailsHolder.push({ label: '  ↳ meta (' + toolName + ')', value: metaRest, open: false });
+              }
+              return;
+            }
+            if (pType === 'step-start' || pType === 'step-finish') {
+              detailsHolder.push({ label: pType, value: part, open: false });
+              return;
+            }
+            if (pType === 'patch') {
+              const files = Array.isArray(part.files) ? part.files : [];
+              detailsHolder.push({ label: 'patch' + (files.length ? ' (' + files.length + ' files)' : ''), value: part, open: false });
+              return;
+            }
+            if (typeof part.text === 'string' && part.text.trim()) {
+              textParts.push(part.text);
+              const rest = shallowCloneWithout(part, ['text', 'type']);
+              if (Object.keys(rest).length) detailsHolder.push({ label: pType + ' метаданные', value: rest, open: false });
+              return;
+            }
+            if (typeof part.content === 'string' && part.content.trim()) {
+              textParts.push(part.content);
+              const rest = shallowCloneWithout(part, ['content', 'type']);
+              if (Object.keys(rest).length) detailsHolder.push({ label: pType + ' метаданные', value: rest, open: false });
+              return;
+            }
+            detailsHolder.push({ label: 'part[' + i + '] ' + pType, value: part, open: false });
+          });
+          if (textParts.length) {
+            mainText = mainText ? (mainText + '\n\n' + textParts.join('\n\n')) : textParts.join('\n\n');
+            mainFound = true;
+          } else if (toolSummaries.length) {
+            mainText = toolSummaries.join('\n');
+            mainFound = true;
+          } else if (!mainFound) {
+            mainFound = true;
+          }
+        }
+
+        ['tool_calls', 'toolCalls', 'function_call', 'tool_call', 'calls'].forEach(k => {
+          if (src[k] !== undefined) { usedKeys.add(k); detailsHolder.push({ label: k, value: src[k], open: false }); if (!mainFound) mainFound = true; }
+        });
+        ['input', 'arguments', 'args', 'params'].forEach(k => {
+          if (src[k] !== undefined && !usedKeys.has(k)) { usedKeys.add(k); detailsHolder.push({ label: k, value: src[k], open: false }); if (!mainFound) mainFound = true; }
+        });
+        ['output', 'result', 'error', 'stderr', 'stdout'].forEach(k => {
+          if (src[k] !== undefined && !usedKeys.has(k)) { usedKeys.add(k); detailsHolder.push({ label: k, value: src[k], open: false }); if (!mainFound) mainFound = true; }
+        });
+
+        const remaining = {};
+        let remainingCount = 0;
+        Object.keys(src).forEach(k => {
+          if (usedKeys.has(k) || k === 'role' || k === 'type' || k === 'author') return;
+          if (wrapperNote && k === wrapperNote) return;
+          remaining[k] = src[k];
+          remainingCount++;
+        });
+        if (!mainFound && remainingCount > 0) {
+          const compact = buildCompactSummary(src);
+          if (compact) mainText = compact;
+          detailsHolder.push({ label: 'JSON', value: src, open: false });
+        } else if (remainingCount > 0) {
+          const small = {};
+          const large = {};
+          Object.keys(remaining).forEach(k => {
+            if (isLargeValue(remaining[k])) large[k] = remaining[k];
+            else small[k] = remaining[k];
+          });
+          if (Object.keys(small).length) detailsHolder.push({ label: 'доп. поля', value: small, open: false });
+          Object.keys(large).forEach(k => detailsHolder.push({ label: k, value: large[k], open: false }));
+        }
+        return { role, meta, mainText, details: detailsHolder };
+      }
+
+      function pickRole(item) {
+        const raw = (item.role || item.type || item.author || item.kind || item.event || '').toString().trim();
+        if (raw) return raw;
+        if ('tool_calls' in item || 'toolCalls' in item || 'function_call' in item) return 'assistant';
+        if ('tool' in item && ('input' in item || 'output' in item || 'result' in item)) return 'tool';
+        return 'message';
+      }
+      function roleClass(role) {
+        const r = String(role || '').toLowerCase();
+        if (r.includes('user') || r === 'human') return 'role-user';
+        if (r.includes('assistant') || r === 'model' || r === 'bot' || r === 'ai') return 'role-assistant';
+        if (r.includes('system') || r.includes('developer')) return 'role-system';
+        if (r.includes('tool') || r.includes('function') || r.includes('observation')) return 'role-tool';
+        if (r.includes('error') || r.includes('fail')) return 'role-error';
+        if (r.includes('step') || r.includes('event')) return 'role-step';
+        return '';
+      }
+      function addMeta(meta, item, usedKeys, mappings) {
+        const seen = new Set();
+        mappings.forEach(([key, label]) => {
+          if (!(key in item) || item[key] === undefined || item[key] === null || item[key] === '') return;
+          const val = item[key];
+          if (typeof val === 'object') return;
+          const marker = label + ':' + String(val);
+          if (seen.has(marker) || key === 'role' || key === 'type') return;
+          seen.add(marker);
+          usedKeys.add(key);
+          meta.push({ label, value: String(val) });
+        });
+      }
+      function firstDefined(obj, keys) {
+        for (const k of keys) if (obj[k] !== undefined && obj[k] !== null) return obj[k];
+        return undefined;
+      }
+      function findKey(obj, keys) {
+        for (const k of keys) if (obj[k] !== undefined && obj[k] !== null) return k;
+        return '';
+      }
+      function renderContentValue(value) {
+        const extraDetails = [];
+        if (value === null || value === undefined) return { text: '', extraDetails };
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return { text: String(value), extraDetails };
+        if (Array.isArray(value)) {
+          const textParts = [];
+          value.forEach((part, i) => {
+            if (typeof part === 'string') { textParts.push(part); return; }
+            if (part && typeof part === 'object') {
+              if (typeof part.text === 'string') {
+                textParts.push(part.text);
+                const rest = shallowCloneWithout(part, ['text']);
+                if (Object.keys(rest).length) extraDetails.push({ label: 'part[' + i + '] метаданные', value: rest, open: false });
+                return;
+              }
+              if (typeof part.content === 'string') {
+                textParts.push(part.content);
+                const rest = shallowCloneWithout(part, ['content']);
+                if (Object.keys(rest).length) extraDetails.push({ label: 'part[' + i + '] метаданные', value: rest, open: false });
+                return;
+              }
+              if (part.type === 'tool_use' || part.type === 'tool_result' || part.type === 'function_call') {
+                extraDetails.push({ label: 'part[' + i + '] ' + (part.type || 'part'), value: part, open: false });
+                return;
+              }
+            }
+            extraDetails.push({ label: 'part[' + i + ']', value: part, open: false });
+          });
+          return { text: textParts.join('\n\n').trim(), extraDetails };
+        }
+        if (typeof value === 'object') {
+          if (typeof value.text === 'string') {
+            const rest = shallowCloneWithout(value, ['text']);
+            if (Object.keys(rest).length) extraDetails.push({ label: 'content', value: rest, open: false });
+            return { text: value.text, extraDetails };
+          }
+          if (typeof value.content === 'string') {
+            const rest = shallowCloneWithout(value, ['content']);
+            if (Object.keys(rest).length) extraDetails.push({ label: 'content', value: rest, open: false });
+            return { text: value.content, extraDetails };
+          }
+          extraDetails.push({ label: 'content', value, open: false });
+          return { text: '', extraDetails };
+        }
+        return { text: String(value), extraDetails };
+      }
+      function shallowCloneWithout(obj, keys) {
+        const out = {};
+        Object.keys(obj).forEach(k => { if (keys.indexOf(k) === -1) out[k] = obj[k]; });
+        return out;
+      }
+      function isLargeValue(v) {
+        if (v === null || v === undefined) return false;
+        if (typeof v === 'string') return v.length > 160 || v.indexOf('\n') !== -1;
+        if (Array.isArray(v)) return v.length > 3 || JSON.stringify(v).length > 200;
+        if (typeof v === 'object') return Object.keys(v).length > 4 || JSON.stringify(v).length > 200;
+        return false;
+      }
+      function buildCompactSummary(item) {
+        const parts = [];
+        ['action', 'event', 'name', 'tool', 'status'].forEach(k => {
+          if (item[k] !== undefined && typeof item[k] !== 'object') parts.push(k + ': ' + item[k]);
+        });
+        return parts.join(' · ');
+      }
+      function renderContent(normalized) {
+        const wrapper = document.createElement('div');
+        const hasText = normalized.mainText !== '' && normalized.mainText !== null && normalized.mainText !== undefined;
+        const textEl = document.createElement('div');
+        textEl.className = 'content-text' + (hasText ? '' : ' empty');
+        if (hasText) textEl.textContent = normalized.mainText;
+        else textEl.textContent = (normalized.details && normalized.details.length) ? '(нет текстового содержимого)' : '(пустое сообщение)';
+        if (hasText || !normalized.details || !normalized.details.length) {
+          wrapper.appendChild(textEl);
+        } else {
+          const note = document.createElement('div');
+          note.className = 'content-text empty';
+          note.style.marginBottom = '8px';
+          note.textContent = '(нет текстового содержимого)';
+          wrapper.appendChild(note);
+        }
+        (normalized.details || []).forEach(detail => wrapper.appendChild(renderDetailBlock(detail.label, detail.value, detail.open)));
+        return wrapper;
+      }
+      function renderDetailBlock(label, value, forceOpen) {
+        const details = document.createElement('details');
+        details.className = 'content-block';
+        if (forceOpen === true) details.open = true;
+        if (forceOpen === undefined && String(label).toLowerCase().indexOf('error') !== -1) details.open = true;
+        const summary = document.createElement('summary');
+        summary.textContent = label + valueSummarySuffix(value);
+        details.appendChild(summary);
+        const pre = document.createElement('pre');
+        pre.textContent = formatValue(value);
+        details.appendChild(pre);
+        return details;
+      }
+      function valueSummarySuffix(value) {
+        if (typeof value === 'string') return ' (' + value.length + ' симв.)';
+        if (Array.isArray(value)) return ' [' + value.length + ']';
+        if (value && typeof value === 'object') return ' {' + Object.keys(value).length + ' полей}';
+        return '';
+      }
+      function formatValue(value) {
+        if (typeof value === 'string') return value;
+        if (value === undefined) return 'undefined';
+        try { return JSON.stringify(value, null, 2); } catch (e) { return String(value); }
+      }
+      function buildNoItemsView(data) {
+        let html = '<div class="empty-state"><div class="title">Не удалось найти список сообщений</div>' +
+          '<div>Файл загружен, но в нём не найден массив сообщений/шагов. Ниже показана структура файла.</div></div>';
+        html += '<div class="message raw-toggle"><div class="message-header"><span class="badge">raw</span>' +
+          '<div class="meta"><span>Структура JSON</span></div></div><div class="message-body">' + renderStructurePreview(data) + '</div></div>';
+        return html;
+      }
+      function renderStructurePreview(data) {
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          const keys = Object.keys(data);
+          let html = '<div class="kv">';
+          keys.forEach(k => {
+            const v = data[k];
+            html += '<div class="k">' + escapeHtml(k) + '</div><div class="v">' + escapeHtml(describeValue(v)) + '</div>';
+          });
+          html += '</div><div style="margin-top:12px;"><details class="content-block"><summary>Показать полный JSON</summary><pre>' +
+            escapeHtml(safeStringify(data, 2, 200000)) + '</pre></details></div>';
+          return html;
+        }
+        return '<details class="content-block" open><summary>JSON</summary><pre>' + escapeHtml(safeStringify(data, 2, 200000)) + '</pre></details>';
+      }
+      function buildMetadataBlock(data, extracted) {
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+        const skip = new Set();
+        if (extracted.path) skip.add(extracted.path.split('.')[0]);
+        ['messages','steps','events','turns','conversation','history','log','logs','items','entries','records','trace','traces'].forEach(k => {
+          if (Array.isArray(data[k])) skip.add(k);
+        });
+        const meta = {};
+        Object.keys(data).forEach(k => {
+          if (skip.has(k)) return;
+          const v = data[k];
+          if (Array.isArray(v)) meta[k] = v.length <= 20 ? v : '[массив: ' + v.length + ' элементов]';
+          else meta[k] = v;
+        });
+        const keys = Object.keys(meta);
+        if (!keys.length) return null;
+        const compact = {};
+        keys.slice(0, 40).forEach(k => { compact[k] = meta[k]; });
+        const wrapper = document.createElement('div');
+        wrapper.className = 'message';
+        wrapper.style.marginTop = '16px';
+        wrapper.innerHTML = '<div class="message-header"><span class="badge">meta</span>' +
+          '<div class="meta"><span>Данные файла (кроме списка сообщений)</span></div></div>' +
+          '<div class="message-body"><details class="content-block"><summary>Показать метаданные файла (' + keys.length + ' полей)</summary><pre>' +
+          escapeHtml(safeStringify(compact, 2, 120000)) + '</pre></details></div>';
+        return wrapper;
+      }
+      function describeValue(v) {
+        if (v === null) return 'null';
+        if (Array.isArray(v)) return 'массив (' + v.length + ' элем.)';
+        if (typeof v === 'object') return 'объект (' + Object.keys(v).length + ' полей)';
+        if (typeof v === 'string') return '"' + (v.length > 120 ? v.slice(0, 120) + '…' : v) + '"';
+        return String(v);
+      }
+      function safeStringify(value, space, maxLen) {
+        let str;
+        try { str = JSON.stringify(value, null, space); } catch (e) { str = String(value); }
+        if (str && str.length > maxLen) return str.slice(0, maxLen) + '\n\n... (обрезано, всего ' + str.length + ' символов)';
+        return str;
+      }
+      function formatBytes(bytes) {
+        if (bytes < 1024) return bytes + ' Б';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+        return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
+      }
+      function countRoles(items) {
+        const counts = {};
+        items.forEach(item => {
+          let role = 'message';
+          if (typeof item === 'string') role = 'text';
+          else if (item && typeof item === 'object') role = pickRole(item);
+          role = String(role || 'message');
+          counts[role] = (counts[role] || 0) + 1;
+        });
+        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+        const out = {};
+        sorted.slice(0, 8).forEach(([k, v]) => { out[k] = v; });
+        return out;
+      }
+      function pluralize(n, one, few, many) {
+        const mod10 = n % 10;
+        const mod100 = n % 100;
+        if (mod100 >= 11 && mod100 <= 19) return many;
+        if (mod10 === 1) return one;
+        if (mod10 >= 2 && mod10 <= 4) return few;
+        return many;
+      }
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+    })();
+  </script>
+</body>
+</html>
