@@ -22,17 +22,13 @@ from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-# Allow importing traceprobe from D:/CodeProjects/LayaAnalysis/artifact
+# Local project root (all dependencies live in this folder)
 WORKSPACE_ROOT = Path(__file__).resolve().parent
-PROJECT_ROOT = WORKSPACE_ROOT.parent
-ARTIFACT_ROOT = PROJECT_ROOT / "artifact"
 
-if str(ARTIFACT_ROOT) not in sys.path:
-    sys.path.insert(0, str(ARTIFACT_ROOT))
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+if str(WORKSPACE_ROOT) not in sys.path:
+    sys.path.insert(0, str(WORKSPACE_ROOT))
 
-from experiments.analyze.run_insight import (  # noqa: E402
+from analyze.run_insight import (  # noqa: E402
     AGENT_TOOL_CAPS,
     analyze_trajectory,
 )
@@ -220,7 +216,7 @@ async def download(filename: str) -> FileResponse:
 async def health() -> JSONResponse:
     return JSONResponse({
         "status": "ok",
-        "artifact_root": str(ARTIFACT_ROOT),
+        "workspace_root": str(WORKSPACE_ROOT),
         "agents": list(AGENTS),
     })
 

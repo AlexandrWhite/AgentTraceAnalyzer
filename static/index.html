@@ -245,10 +245,66 @@
     }
     .stepper-index { color: var(--muted); font-variant-numeric: tabular-nums; }
     .stepper-empty { padding: 14px; font-size: 12px; color: var(--muted); }
+
+    .side-panel { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; align-self: start; }
+    .issues-panel {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #fff;
+      overflow: hidden;
+    }
+    .issues-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 700;
+      color: #334155;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .issues-count {
+      font-size: 11px;
+      font-weight: 700;
+      color: #991b1b;
+      background: #fee2e2;
+      border: 1px solid #fecaca;
+      padding: 1px 8px;
+      border-radius: 999px;
+      min-width: 20px;
+      text-align: center;
+    }
+    .issues-list { list-style: none; max-height: 45vh; overflow-y: auto; }
+    .issue-item {
+      padding: 10px 14px;
+      border-bottom: 1px solid #f1f5f9;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .issue-item:last-child { border-bottom: none; }
+    .issue-item:hover { background: #f8fafc; }
+    .issue-item.active { background: #eff6ff; box-shadow: inset 3px 0 0 #3b82f6; }
+    .issue-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .issue-band {
+      font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+      border: 1px solid transparent; letter-spacing: 0.02em;
+    }
+    .issue-band.s { background: #fff7ed; color: #9a3412; border-color: #fed7aa; }
+    .issue-band.h { background: #f5f3ff; color: #5b21b6; border-color: #ddd6fe; }
+    .issue-name { font-size: 12px; font-weight: 700; color: #0f172a; }
+    .issue-meta { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+    .issue-evidence { font-size: 11px; color: #475569; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+    .issues-empty { padding: 14px; font-size: 12px; color: var(--muted); }
+    .message.issue-target { box-shadow: 0 0 0 2px #f59e0b; }
+    .message.issue-target .message-header { background: #fffbeb; }
+
     @media (max-width: 900px) {
       .content-layout { grid-template-columns: 1fr; }
+      .side-panel { position: static; }
       .stepper { position: static; }
       .stepper-list { max-height: 320px; }
+      .issues-list { max-height: 320px; }
     }
     @media (max-width: 700px) {
       .container { padding: 18px 14px 28px; }
@@ -312,10 +368,19 @@
           <div>Загрузите файл, и здесь появятся сообщения.</div>
         </div>
       </div>
-      <aside class="stepper" id="stepper" style="display:none;">
-        <div class="stepper-header">Structural phases</div>
-        <ol class="stepper-list" id="stepperList"></ol>
-      </aside>
+      <div class="side-panel">
+        <aside class="issues-panel" id="issuesPanel" style="display:none;">
+          <div class="issues-header">
+            <span>Обнаруженные проблемы</span>
+            <span class="issues-count" id="issuesCount">0</span>
+          </div>
+          <ul class="issues-list" id="issuesList"></ul>
+        </aside>
+        <aside class="stepper" id="stepper" style="display:none;">
+          <div class="stepper-header">Structural phases</div>
+          <ol class="stepper-list" id="stepperList"></ol>
+        </aside>
+      </div>
     </div>
   </div>
 
@@ -337,7 +402,11 @@
       const collapseAllBtn = document.getElementById('collapseAllBtn');
       const stepper = document.getElementById('stepper');
       const stepperList = document.getElementById('stepperList');
+      const issuesPanel = document.getElementById('issuesPanel');
+      const issuesList = document.getElementById('issuesList');
+      const issuesCount = document.getElementById('issuesCount');
       let selectedFile = null;
+      let lastStructuralPhases = [];
 
       // Same phase palette as artifact/traceprobe/insight/palette.py
       const PHASE_COLORS = {
@@ -383,6 +452,7 @@
         renderLocalPreview(file);
         stepper.style.display = 'none';
         stepperList.innerHTML = '';
+        clearIssues();
       }
 
       uploadBtn.addEventListener('click', async () => {
@@ -390,6 +460,7 @@
         spinner.style.display = 'inline-block';
         uploadBtn.disabled = true;
         analysisResult.innerHTML = '<div class="empty-state">Анализирую... это может занять несколько секунд.</div>';
+        clearIssues();
 
         const form = new FormData();
         form.append('file', selectedFile);
@@ -449,7 +520,9 @@
         });
         html += '</div>';
         analysisResult.innerHTML = html;
-        renderStepper(r.structural_phases || []);
+        lastStructuralPhases = r.structural_phases || [];
+        renderStepper(lastStructuralPhases);
+        renderIssues(r.detection_details || [], lastStructuralPhases);
       }
 
       function renderStepper(phases) {
@@ -470,13 +543,91 @@
             '<span class="stepper-index">#' + (i + 1) + '</span>' +
             '</div>';
           li.addEventListener('click', () => {
-            stepperList.querySelectorAll('.stepper-item').forEach(el => el.classList.remove('active'));
-            li.classList.add('active');
-            const card = output.querySelectorAll('.message')[i];
-            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            scrollToStep(i);
           });
           stepperList.appendChild(li);
         });
+      }
+
+      function scrollToStep(index) {
+        if (typeof index !== 'number' || index < 0) return;
+        const items = stepperList.querySelectorAll('.stepper-item');
+        items.forEach(el => el.classList.toggle('active', Number(el.dataset.index) === index));
+        const card = output.querySelectorAll('.message')[index];
+        if (card) {
+          output.querySelectorAll('.message.issue-target').forEach(el => el.classList.remove('issue-target'));
+          card.classList.add('issue-target');
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+
+      function clearIssues() {
+        issuesPanel.style.display = 'none';
+        issuesList.innerHTML = '';
+        issuesCount.textContent = '0';
+        output.querySelectorAll('.message.issue-target').forEach(el => el.classList.remove('issue-target'));
+      }
+
+      function renderIssues(details, phases) {
+        const issues = (details || []).filter(d => d && !d.gate_skipped && Array.isArray(d.span) && d.span.length === 2);
+        issuesCount.textContent = String(issues.length);
+        issuesList.innerHTML = '';
+        issuesPanel.style.display = 'block';
+
+        if (!issues.length) {
+          issuesList.innerHTML = '<li class="issues-empty">Проблем не обнаружено.</li>';
+          return;
+        }
+
+        issues.forEach((issue, idx) => {
+          const li = document.createElement('li');
+          li.className = 'issue-item';
+          const band = String(issue.band || '').toUpperCase().includes('H') ? 'H' : 'S';
+          const bandClass = band === 'H' ? 'h' : 's';
+          const name = issue.name || issue.detector_id || 'issue';
+          const span = issue.span || [];
+          const stepSpan = Array.isArray(issue.step_span) ? issue.step_span : null;
+          const startStep = stepSpan ? stepSpan[0] : null;
+          const endStep = stepSpan ? stepSpan[1] : null;
+          const phase = (startStep != null && phases[startStep]) ? phases[startStep] : null;
+          const metaParts = [];
+          if (startStep != null) {
+            metaParts.push('шаг ' + (startStep + 1) + (endStep != null && endStep !== startStep ? '-' + (endStep + 1) : ''));
+          }
+          metaParts.push('canonical span [' + span[0] + ', ' + span[1] + ']');
+          if (phase) metaParts.push('фаза: ' + phase);
+          const evidence = formatEvidence(issue.evidence);
+
+          li.innerHTML = '<div class="issue-top">' +
+              '<span class="issue-band ' + bandClass + '">[' + band + ']</span>' +
+              '<span class="issue-name">' + escapeHtml(name) + '</span>' +
+            '</div>' +
+            '<div class="issue-meta">' + escapeHtml(metaParts.join(' · ')) + '</div>' +
+            (evidence ? '<div class="issue-evidence">' + escapeHtml(evidence) + '</div>' : '');
+
+          li.addEventListener('click', () => {
+            issuesList.querySelectorAll('.issue-item').forEach(el => el.classList.remove('active'));
+            li.classList.add('active');
+            if (startStep != null) scrollToStep(startStep);
+          });
+          issuesList.appendChild(li);
+        });
+      }
+
+      function formatEvidence(evidence) {
+        if (!evidence || typeof evidence !== 'object') return '';
+        const entries = Object.entries(evidence);
+        if (!entries.length) return '';
+        return entries.slice(0, 4).map(([k, v]) => {
+          let val = v;
+          if (Array.isArray(v)) {
+            const shown = v.slice(0, 8).map(x => String(x));
+            val = '[' + shown.join(', ') + (v.length > 8 ? ', …' : '') + ']';
+          } else if (v && typeof v === 'object') {
+            val = JSON.stringify(v);
+          }
+          return k + ': ' + String(val);
+        }).join('\n');
       }
 
       function phaseColor(phase) {
@@ -519,6 +670,10 @@
         if (metaBlock) frag.appendChild(metaBlock);
         output.innerHTML = '';
         output.appendChild(frag);
+        // After rerender (e.g. preview), re-render stepper from last analysis if present.
+        if (lastStructuralPhases && lastStructuralPhases.length) {
+          renderStepper(lastStructuralPhases);
+        }
       }
 
       function extractItems(data) {

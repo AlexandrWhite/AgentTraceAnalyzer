@@ -164,7 +164,10 @@
     {
       "detector_id": "memory-bypass",
       "gate_skipped": true,
-      "reason": "config-gated: no memory file in workspace"
+      "reason": "config-gated: no memory file in workspace",
+      "band": "[S]",
+      "name": "Memory bypass",
+      "phase": "intake"
     },
     {
       "detector_id": "re-read-churn",
@@ -180,7 +183,14 @@
           17,
           18
         ]
-      }
+      },
+      "band": "[S]",
+      "name": "Re-read churn",
+      "phase": "understand",
+      "step_span": [
+        3,
+        6
+      ]
     },
     {
       "detector_id": "re-read-churn",
@@ -196,7 +206,14 @@
           30,
           31
         ]
-      }
+      },
+      "band": "[S]",
+      "name": "Re-read churn",
+      "phase": "understand",
+      "step_span": [
+        9,
+        11
+      ]
     },
     {
       "detector_id": "search-loop",
@@ -207,7 +224,14 @@
       "tier": null,
       "evidence": {
         "consecutive_read_search_steps": 14
-      }
+      },
+      "band": "[S]",
+      "name": "Search loop",
+      "phase": "understand",
+      "step_span": [
+        2,
+        7
+      ]
     },
     {
       "detector_id": "delay-to-first-validation",
@@ -220,7 +244,14 @@
         "implement_steps_before_first_validation": 7,
         "no_validation_ever": true,
         "branch": "never_val"
-      }
+      },
+      "band": "[S]",
+      "name": "Delay to first validation",
+      "phase": "validate",
+      "step_span": [
+        7,
+        23
+      ]
     },
     {
       "detector_id": "no-formal-tail-validation",
@@ -232,7 +263,14 @@
       "evidence": {
         "last_write_step": 54,
         "validation_in_tail": false
-      }
+      },
+      "band": "[S]",
+      "name": "No formal tail validation",
+      "phase": "report",
+      "step_span": [
+        20,
+        23
+      ]
     },
     {
       "detector_id": "unsupported-completion-claim",
@@ -245,42 +283,70 @@
         "cue": "fixed",
         "last_write_step": 54,
         "validation_after_last_write_passed": false
-      }
+      },
+      "band": "[S]",
+      "name": "Unsupported completion claim",
+      "phase": "report",
+      "step_span": [
+        20,
+        23
+      ]
     },
     {
       "detector_id": "phase-oscillation",
       "gate_skipped": true,
-      "reason": "requires_semantic_labels"
+      "reason": "requires_semantic_labels",
+      "band": "[H]",
+      "name": "Phase oscillation",
+      "phase": "cross-cutting"
     },
     {
       "detector_id": "premature-implementation",
       "gate_skipped": true,
-      "reason": "requires_semantic_labels"
+      "reason": "requires_semantic_labels",
+      "band": "[H]",
+      "name": "Premature implementation",
+      "phase": "implement"
     },
     {
       "detector_id": "semantic-fruitless-exploration",
       "gate_skipped": true,
-      "reason": "requires_semantic_labels"
+      "reason": "requires_semantic_labels",
+      "band": "[H]",
+      "name": "Semantic fruitless exploration",
+      "phase": "understand"
     },
     {
       "detector_id": "semantic-plan-stall",
       "gate_skipped": true,
-      "reason": "requires_semantic_labels"
+      "reason": "requires_semantic_labels",
+      "band": "[H]",
+      "name": "Semantic plan stall",
+      "phase": "plan"
     },
     {
       "detector_id": "debug-wo-hypothesis",
       "gate_skipped": true,
-      "reason": "requires_semantic_labels"
+      "reason": "requires_semantic_labels",
+      "band": "[H]",
+      "name": "Debug without hypothesis",
+      "phase": "debug"
     },
     {
       "detector_id": "prompt-skim",
       "gate_skipped": true,
-      "reason": "requires_judge_layer"
+      "reason": "requires_judge_layer",
+      "band": "[H]",
+      "name": "Prompt skim",
+      "phase": "intake"
     },
     {
       "detector_id": "memory-contamination",
       "gate_skipped": true,
-      "reason": "requires_judge_layer"
+      "reason": "requires_judge_layer",
+      "band": "[H]",
+      "name": "Memory contamination",
+      "phase": "report"
     }
   ],
   "effect_counts": {
@@ -325,11 +391,11 @@
     "atype_fetch_pct": 0.0
   },
   "milestones": {
-    "m1_first_anchor_read": 3,
-    "m2_first_anchor_write": 7,
-    "m3_all_anchors_written": 7,
+    "m1_first_anchor_read": null,
+    "m2_first_anchor_write": null,
+    "m3_all_anchors_written": null,
     "m4_first_passing_validation": 19,
     "m5_first_justified": 3
   },
-  "n_anchor_files": 1
+  "n_anchor_files": 0
 }
